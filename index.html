@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>スクワット達成アプリ</title>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
     <style>
         * { box-sizing: border-box; }
         html, body {
@@ -140,8 +140,51 @@
             font-weight: 600;
             text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
             min-height: 24px;
-            max-width: 90%;
+            max-width: 92%;
             margin-bottom: 6px;
+        }
+
+        /* 姿勢認識＆自動スタート用オーバーレイ */
+        .countdown-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 50;
+            background: rgba(0, 0, 0, 0.25);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+            text-align: center;
+            pointer-events: none;
+            padding: 20px;
+        }
+        .countdown-label {
+            font-size: 19px;
+            font-weight: 800;
+            background: rgba(0, 0, 0, 0.78);
+            padding: 12px 24px;
+            border-radius: 30px;
+            margin-bottom: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.35);
+            line-height: 1.45;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+            transition: border-color 0.2s ease, color 0.2s ease;
+        }
+        .countdown-label.ready {
+            border-color: #00e676;
+            color: #69f0ae;
+        }
+        .countdown-number {
+            font-size: 120px;
+            font-weight: 900;
+            color: #ffd54f;
+            text-shadow: 0 4px 24px rgba(0, 0, 0, 0.9);
+            line-height: 1;
+            min-height: 120px;
         }
 
         .modal-overlay {
@@ -182,6 +225,46 @@
         .modal-card h2 { margin: 0 0 6px 0; font-size: 22px; color: #222; }
         .modal-card p { margin: 0 0 16px 0; color: #666; font-size: 14px; line-height: 1.5; }
 
+        .guide-steps {
+            text-align: left;
+            margin: 14px 0 18px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .guide-step-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            background: #f8f9fa;
+            border: 1px solid #e9ecef;
+            border-radius: 14px;
+            padding: 12px 14px;
+        }
+        .guide-step-icon {
+            font-size: 26px;
+            line-height: 1.1;
+            flex-shrink: 0;
+        }
+        .guide-step-content {
+            flex: 1;
+        }
+        .guide-step-title {
+            font-size: 15px;
+            font-weight: 800;
+            color: #222;
+            margin-bottom: 3px;
+        }
+        .guide-step-desc {
+            font-size: 13px;
+            color: #555;
+            line-height: 1.45;
+        }
+        .guide-highlight {
+            color: #d84315;
+            font-weight: bold;
+        }
+
         .name-input {
             width: 100%;
             max-width: 320px;
@@ -212,6 +295,20 @@
             margin-bottom: 10px;
         }
         .btn-start:active { transform: scale(0.98); }
+
+        .btn-sub {
+            width: 100%;
+            max-width: 320px;
+            padding: 11px;
+            font-size: 14px;
+            font-weight: bold;
+            color: #666;
+            background: #f1f3f5;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            cursor: pointer;
+        }
+        .btn-sub:active { transform: scale(0.98); }
 
         .btn-ranking-view {
             width: 100%;
@@ -393,22 +490,68 @@
     <canvas id="output_canvas"></canvas>
 </div>
 
+<!-- 全身・横向き検知＆3秒自動スタート用オーバーレイ -->
+<div id="countdown-overlay" class="countdown-overlay">
+    <div class="countdown-label" id="countdown-label">📱 カメラを置いて離れ、<br>横向きで全身を映してください</div>
+    <div class="countdown-number" id="countdown-number"></div>
+</div>
+
 <div class="bottom-panel">
     <div class="count-box"><span id="count" style="font-size: 56px; color: #ff6b6b; margin-left: 0;">0</span><span> / 5 回</span></div>
     <div class="status" id="status">開始準備完了</div>
 </div>
 
+<!-- ① スタート画面（名前入力） -->
 <div id="start-modal" class="modal-overlay">
     <div class="modal-card" style="max-width: 380px;">
         <div style="font-size: 48px; margin-bottom: 8px;">🏋️</div>
         <h2>スクワットチャレンジ</h2>
-        <p>お名前を入力して「開始」を押すと<br>カメラが起動します。</p>
+        <p style="margin-bottom: 14px;">AIがフォームを100点満点で自動採点！<br>お名前を入力して次へ進んでください。</p>
         <input type="text" id="user-name" class="name-input" placeholder="氏名を入力してください">
-        <button class="btn-start" onclick="startApp()">開始する（カメラ起動）</button>
+        <button class="btn-start" onclick="openGuideModal()">次へ（準備・やり方を確認）</button>
         <button class="btn-ranking-view" onclick="openStartRankingModal()">🏆 全体ランキングを見る</button>
     </div>
 </div>
 
+<!-- ② カメラ設置＆ルール説明画面 -->
+<div id="guide-modal" class="modal-overlay" style="display: none;">
+    <div class="modal-card" style="max-width: 460px;">
+        <h2>📱 カメラの準備とやり方</h2>
+        <p style="margin-bottom: 8px;">開始前に端末を置く場所をご準備ください</p>
+
+        <div class="guide-steps">
+            <div class="guide-step-item">
+                <div class="guide-step-icon">📐</div>
+                <div class="guide-step-content">
+                    <div class="guide-step-title">1. カメラ（スマホ・PC）を置く</div>
+                    <div class="guide-step-desc">机やイスなど安定した場所に立てかけます。<br>※ポーズが整うまで計測は始まらないので、ゆっくり設置して大丈夫です。</div>
+                </div>
+            </div>
+
+            <div class="guide-step-item">
+                <div class="guide-step-icon">🚶</div>
+                <div class="guide-step-content">
+                    <div class="guide-step-title">2. 横向きで全身を映すと自動スタート！</div>
+                    <div class="guide-step-desc">2〜3m離れて<span class="guide-highlight">肩から足先まで全身</span>を<span class="guide-highlight">横向き</span>で映すと、AIが認識して<span class="guide-highlight">3秒後に自動スタート</span>します。</div>
+                </div>
+            </div>
+
+            <div class="guide-step-item">
+                <div class="guide-step-icon">✨</div>
+                <div class="guide-step-content">
+                    <div class="guide-step-title">3. 正しいフォームで5回スクワット</div>
+                    <div class="guide-step-desc">・しっかり深くしゃがむと高得点！<br>・<span class="guide-highlight">膝がつま先より前に出る</span>とエラー（ノーカウント＆減点）になります。</div>
+                </div>
+            </div>
+        </div>
+
+        <button class="btn-start" onclick="startCameraAndWaitPose()">準備OK！カメラを起動する</button>
+        <br>
+        <button class="btn-sub" onclick="backToStartModal()">↩️ 名前入力に戻る</button>
+    </div>
+</div>
+
+<!-- 全体ランキング確認画面 -->
 <div id="start-ranking-modal" class="modal-overlay" style="display: none;">
     <div class="modal-card" style="max-width: 400px;">
         <div style="font-size: 40px; margin-bottom: 4px;">🏆</div>
@@ -419,6 +562,7 @@
     </div>
 </div>
 
+<!-- ③ 5回達成リザルト画面 -->
 <div id="complete-modal" class="modal-overlay" style="display: none;">
     <div class="modal-card">
         <div class="complete-badge">🎉</div>
@@ -445,10 +589,13 @@
     const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby3ibPmWdIwSHk9WIJkbxKh7YLyeXtcnOZ1SjiBKRNgct8y4SeIwdnNniI1K01m8FfL5A/exec";
 
     const TARGET_COUNT = 5;
-    const SQUAT_DOWN_THRESHOLD = 120;
-    const SQUAT_UP_THRESHOLD = 160;
-    const PARALLEL_MAX_DIFF = 15;
-    const ERROR_PENALTY_PTS = 5;
+    const AUTO_START_HOLD_MS = 3000;       // 全身＆横向きキープから開始までのミリ秒（3秒）
+    const SQUAT_DOWN_THRESHOLD = 120;      // しゃがみ判定の閾値（膝角度）
+    const PERFECT_DEPTH_ANGLE = 115;       // 深さ満点（50点）の基準角度
+    const SQUAT_UP_THRESHOLD = 160;        // 立ち上がり完了の閾値
+    const PARALLEL_MAX_DIFF = 15;          // GREAT判定の上体・スネ平行許容差
+    const ERROR_PENALTY_PTS = 5;           // フォームエラー1回あたりの減点
+    const KNEE_TOE_MARGIN_RATIO = 0.12;    // つま先ラインの許容マージン（足長の12%）
 
     const videoElement = document.getElementById('video');
     const canvasElement = document.getElementById('output_canvas');
@@ -459,8 +606,12 @@
     const switchBtn = document.getElementById('switch-btn');
     const userNameInput = document.getElementById('user-name');
     const startModal = document.getElementById('start-modal');
+    const guideModal = document.getElementById('guide-modal');
     const completeModal = document.getElementById('complete-modal');
     const startRankingModal = document.getElementById('start-ranking-modal');
+    const countdownOverlay = document.getElementById('countdown-overlay');
+    const countdownLabel = document.getElementById('countdown-label');
+    const countdownNumber = document.getElementById('countdown-number');
     const autoStatusPill = document.getElementById('auto-status-pill');
     const summaryInfoText = document.getElementById('summary-info-text');
     const rankingListContainer = document.getElementById('ranking-list-container');
@@ -475,11 +626,19 @@
     let currentStream = null;
     let isProcessing = false;
     let cameraRunning = false;
+
+    // 姿勢認識による自動スタート管理用変数
+    let isPreparing = false;
+    let poseReadyStartTime = null;
+    let lastDisplayedCountdownSec = null;
+    let startBannerTimeoutId = null;
+
     let isCompleted = false;
     let isSaved = false;
     let currentUserName = "";
     let lastProcessTime = 0;
     let animFrameId = null;
+    let statusLockUntil = 0;
 
     let repScores = [];
     let currentRepMinDiff = 999;
@@ -487,6 +646,23 @@
     let wasGreatFormInCurrentRep = false;
 
     let audioCtx = null;
+    let cachedEnVoice = null;
+
+    function loadVoices() {
+        if (!('speechSynthesis' in window)) return;
+        const voices = window.speechSynthesis.getVoices();
+        if (voices.length > 0) {
+            cachedEnVoice = voices.find(v => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Samantha') || v.name.includes('Alex') || v.name.includes('Natural')))
+                         || voices.find(v => v.lang.startsWith('en'))
+                         || null;
+        }
+    }
+
+    if ('speechSynthesis' in window) {
+        loadVoices();
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
     function initAudio() {
         if (!audioCtx) {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -496,11 +672,38 @@
         }
 
         if ('speechSynthesis' in window) {
-            window.speechSynthesis.getVoices();
+            loadVoices();
             const dummy = new SpeechSynthesisUtterance('');
             dummy.volume = 0;
             window.speechSynthesis.speak(dummy);
         }
+    }
+
+    function setStatusMessage(text, color = "#eee", lockMs = 0) {
+        const now = performance.now();
+        if (lockMs > 0) {
+            statusElement.innerText = text;
+            statusElement.style.color = color;
+            statusLockUntil = now + lockMs;
+        } else if (now >= statusLockUntil) {
+            statusElement.innerText = text;
+            statusElement.style.color = color;
+        }
+    }
+
+    function playCountBeep(isGo = false) {
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.35 : 0.15));
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + (isGo ? 0.35 : 0.15));
     }
 
     function playSuccessSound() {
@@ -590,25 +793,20 @@
         }
 
         if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const uttr = new SpeechSynthesisUtterance('Great!');
-            uttr.lang = 'en-US';
-            uttr.rate = 1.0;
-            uttr.pitch = 1.1;
-            uttr.volume = 1.0;
-
-            const voices = window.speechSynthesis.getVoices();
-            if (voices.length > 0) {
-                const preferredVoice = voices.find(v => v.lang.startsWith('en') && (v.name.includes('Google') || v.name.includes('Samantha') || v.name.includes('Alex') || v.name.includes('Natural')));
-                if (preferredVoice) {
-                    uttr.voice = preferredVoice;
-                } else {
-                    const anyEnVoice = voices.find(v => v.lang.startsWith('en'));
-                    if (anyEnVoice) uttr.voice = anyEnVoice;
-                }
+            if (window.speechSynthesis.speaking) {
+                window.speechSynthesis.cancel();
             }
-
-            window.speechSynthesis.speak(uttr);
+            setTimeout(() => {
+                const uttr = new SpeechSynthesisUtterance('Great!');
+                uttr.lang = 'en-US';
+                uttr.rate = 1.0;
+                uttr.pitch = 1.1;
+                uttr.volume = 1.0;
+                if (cachedEnVoice) {
+                    uttr.voice = cachedEnVoice;
+                }
+                window.speechSynthesis.speak(uttr);
+            }, 40);
         }
     }
 
@@ -617,14 +815,15 @@
         if (savedName) {
             userNameInput.value = savedName;
         }
-        if ('speechSynthesis' in window) {
-            window.speechSynthesis.getVoices();
-        }
+        loadVoices();
     };
 
     function manualReset() {
-        if (confirm("現在のカウントとスコアをリセットしますか？")) {
+        if (confirm("現在のカウントとスコアをリセットし、立ち位置の確認からやり直しますか？")) {
             resetSession();
+            if (cameraRunning) {
+                enterPoseStandbyMode();
+            }
         }
     }
 
@@ -648,29 +847,139 @@
         startRankingModal.style.display = 'none';
     }
 
-    function startApp() {
+    function openGuideModal() {
         const name = userNameInput.value.trim();
         if (!name) {
             alert("お名前を入力してください");
             return;
         }
-        initAudio();
-
         currentUserName = name;
         localStorage.setItem('squat_saved_name', name);
 
         startModal.style.display = "none";
+        guideModal.style.display = "flex";
+    }
+
+    function backToStartModal() {
+        guideModal.style.display = "none";
+        startModal.style.display = "flex";
+    }
+
+    // 説明確認後、カメラを起動して全身＆横向きの認識待機モードへ移行
+    async function startCameraAndWaitPose() {
+        initAudio();
+        guideModal.style.display = "none";
         isCompleted = false;
         isSaved = false;
 
         resetSession();
 
         if (!cameraRunning) {
-            startCamera();
+            await startCamera();
+        }
+        if (cameraRunning) {
+            enterPoseStandbyMode();
+        }
+    }
+
+    // 全身・横向き検知の待機モードを開始
+    function enterPoseStandbyMode() {
+        if (startBannerTimeoutId) {
+            clearTimeout(startBannerTimeoutId);
+            startBannerTimeoutId = null;
+        }
+        isPreparing = true;
+        poseReadyStartTime = null;
+        lastDisplayedCountdownSec = null;
+
+        countdownLabel.classList.remove('ready');
+        countdownLabel.innerHTML = "📱 カメラを置いて離れ、<br>横向きで全身を映してください";
+        countdownNumber.innerText = "";
+        countdownOverlay.style.display = "flex";
+        setStatusMessage("全身が横向きに映ると、3秒後に自動でスタートします", "#ffd54f");
+    }
+
+    // 準備モード中の姿勢チェック＆3秒カウントダウン更新
+    function updatePosePreparation(isBodyVisible, isSidewaysEnough, isStandingStraight) {
+        if (startBannerTimeoutId) return; // 「START!」表示中の場合はそのまま待機
+
+        if (!isBodyVisible) {
+            poseReadyStartTime = null;
+            lastDisplayedCountdownSec = null;
+            countdownLabel.classList.remove('ready');
+            countdownLabel.innerHTML = "👣 肩から足先まで<br>全身が映る位置に下がってください";
+            countdownNumber.innerText = "";
+            setStatusMessage("カメラから2〜3m離れて全身を映してください", "#ffd54f");
+            return;
+        }
+
+        if (!isSidewaysEnough) {
+            poseReadyStartTime = null;
+            lastDisplayedCountdownSec = null;
+            countdownLabel.classList.remove('ready');
+            countdownLabel.innerHTML = "🔄 カメラに対して<br>「横向き」に立ってください";
+            countdownNumber.innerText = "";
+            setStatusMessage("全身確認OK！次は「横向き」になってください", "#ffd54f");
+            return;
+        }
+
+        if (!isStandingStraight) {
+            poseReadyStartTime = null;
+            lastDisplayedCountdownSec = null;
+            countdownLabel.classList.remove('ready');
+            countdownLabel.innerHTML = "🧍 膝を伸ばして<br>まっすぐ立ってお待ちください";
+            countdownNumber.innerText = "";
+            setStatusMessage("まっすぐ立つと3秒カウントダウンが始まります", "#ffd54f");
+            return;
+        }
+
+        // 全身＋横向き＋直立のすべてをクリア！
+        const now = performance.now();
+        if (poseReadyStartTime === null) {
+            poseReadyStartTime = now;
+            lastDisplayedCountdownSec = null;
+        }
+
+        const elapsed = now - poseReadyStartTime;
+        const remainingSec = Math.ceil((AUTO_START_HOLD_MS - elapsed) / 1000);
+
+        if (remainingSec > 0) {
+            countdownLabel.classList.add('ready');
+            countdownLabel.innerHTML = "✅ バッチリです！<br>そのままの姿勢でキープしてください";
+            if (remainingSec !== lastDisplayedCountdownSec) {
+                lastDisplayedCountdownSec = remainingSec;
+                countdownNumber.innerText = remainingSec;
+                playCountBeep(false);
+            }
+            setStatusMessage(`姿勢OK！開始まであと ${remainingSec} 秒...`, "#69f0ae");
+        } else {
+            // 3秒キープ完了 → 計測スタート！
+            countdownLabel.classList.add('ready');
+            countdownLabel.innerHTML = "🔥 計測スタート！";
+            countdownNumber.innerText = "START!";
+            playCountBeep(true);
+            isPreparing = false;
+            poseReadyStartTime = null;
+            lastDisplayedCountdownSec = null;
+            setStatusMessage(`${currentUserName}さん: スクワットを開始してください！`, "#00e676", 1200);
+
+            startBannerTimeoutId = setTimeout(() => {
+                countdownOverlay.style.display = "none";
+                startBannerTimeoutId = null;
+            }, 650);
         }
     }
 
     function resetSession() {
+        if (startBannerTimeoutId) {
+            clearTimeout(startBannerTimeoutId);
+            startBannerTimeoutId = null;
+        }
+        isPreparing = false;
+        poseReadyStartTime = null;
+        lastDisplayedCountdownSec = null;
+        countdownOverlay.style.display = "none";
+
         count = 0;
         errorCount = 0;
         stage = "up";
@@ -680,19 +989,42 @@
         repScores = [];
         currentRepMinDiff = 999;
         currentRepMinKneeAngle = 180;
+        statusLockUntil = 0;
         
         countElement.innerText = "0";
         scoreBadge.innerText = "⭐ 平均スコア: -- 点";
-        statusElement.innerText = `${currentUserName}さん: 全身を映してスクワットしてください`;
+        statusElement.innerText = `${currentUserName}さん: 横向きで全身を映してください`;
         statusElement.style.color = "#eee";
+    }
+
+    function stopCameraStream() {
+        cameraRunning = false;
+        if (startBannerTimeoutId) {
+            clearTimeout(startBannerTimeoutId);
+            startBannerTimeoutId = null;
+        }
+        isPreparing = false;
+        poseReadyStartTime = null;
+        lastDisplayedCountdownSec = null;
+        countdownOverlay.style.display = "none";
+
+        if (animFrameId) {
+            cancelAnimationFrame(animFrameId);
+            animFrameId = null;
+        }
+        if (currentStream) {
+            currentStream.getTracks().forEach(track => track.stop());
+            currentStream = null;
+        }
+        videoElement.srcObject = null;
     }
 
     function handleAutoCompletion() {
         if (isSaved) return;
         isSaved = true;
         isCompleted = true;
-        cameraRunning = false;
 
+        stopCameraStream();
         playFanfareSound();
 
         const baseAvgScore = repScores.length > 0 
@@ -720,21 +1052,30 @@
                 score: finalScore,
                 details: scoreDetailsText
             })
-        }).then(res => res.json()).then(data => {
+        }).then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+        }).then(data => {
             autoStatusPill.innerText = "✅ スプレッドシートに記録しました！";
             autoStatusPill.style.background = "#e8f5e9";
             autoStatusPill.style.color = "#2e7d32";
             
             processResponseData(data, sendName, finalScore, baseAvgScore, totalPenalty);
         }).catch(err => {
-            console.error(err);
-            autoStatusPill.innerText = "✅ 記録完了！";
-            autoStatusPill.style.background = "#e8f5e9";
-            autoStatusPill.style.color = "#2e7d32";
+            console.error("記録エラー:", err);
+            autoStatusPill.innerText = "⚠️ 通信エラー（記録できませんでした）";
+            autoStatusPill.style.background = "#ffebee";
+            autoStatusPill.style.color = "#c62828";
             
-            fetch(GAS_WEB_APP_URL).then(res => res.json()).then(data => {
-                processResponseData(data, sendName, finalScore, baseAvgScore, totalPenalty);
-            });
+            fetch(GAS_WEB_APP_URL)
+                .then(res => res.json())
+                .then(data => {
+                    processResponseData(data, sendName, finalScore, baseAvgScore, totalPenalty);
+                })
+                .catch(() => {
+                    updateScoreBoxHTML(finalScore, baseAvgScore, totalPenalty, "未取得");
+                    rankingListContainer.innerHTML = '<p style="text-align:center; color:#888;">ランキングを取得できませんでした</p>';
+                });
         });
     }
 
@@ -767,7 +1108,7 @@
             totalCount = data.totalCount || 0;
         }
 
-        let rankStr = myRank !== "-" ? `${myRank}位` : "記録完了";
+        let rankStr = myRank !== "-" ? `${myRank}位` : "集計完了";
         if (totalCount > 0 && myRank !== "-") {
             rankStr = `${myRank}位 / ${totalCount}人中`;
         }
@@ -777,11 +1118,19 @@
     }
 
     function renderGlobalRankingsFromData(rankings, currentName, currentScore, containerElement) {
-        if (!rankings || !Array.isArray(rankings)) return;
+        if (!rankings || !Array.isArray(rankings) || rankings.length === 0) {
+            containerElement.innerHTML = '<p style="text-align:center; color:#888;">まだ記録がありません</p>';
+            return;
+        }
 
+        let highlightedOnce = false;
         let listHtml = '<ul class="ranking-list">';
         rankings.forEach((item, idx) => {
-            const isSelf = (item.name === currentName && Number(item.score) === currentScore);
+            let isSelf = false;
+            if (!highlightedOnce && currentScore >= 0 && item.name === currentName && Number(item.score) === currentScore) {
+                isSelf = true;
+                highlightedOnce = true;
+            }
             const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
             const highlightClass = isSelf ? 'highlight' : '';
 
@@ -789,7 +1138,7 @@
                 <li class="ranking-item ${highlightClass}">
                     <span class="rank-badge">${medal}</span>
                     <span class="rank-name">${escapeHtml(item.name)}${isSelf ? ' <small>(YOU)</small>' : ''}</span>
-                    <span class="rank-score">${item.score}点</span>
+                    <span class="rank-score">${escapeHtml(item.score)}点</span>
                 </li>
             `;
         });
@@ -798,7 +1147,7 @@
     }
 
     function escapeHtml(str) {
-        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        return String(str).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
     }
 
     function nextUser() {
@@ -841,7 +1190,7 @@
     }
 
     const pose = new Pose({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`
     });
 
     pose.setOptions({
@@ -872,192 +1221,269 @@
         }
         canvasCtx.drawImage(results.image, 0, 0, cWidth, cHeight);
 
-        if (count < TARGET_COUNT && startModal.style.display === "none" && !isCompleted) {
-            statusElement.innerText = `${currentUserName}さん: 全身を映してスクワットしてください`;
-        }
+        const isModalClosed = (startModal.style.display === "none" && guideModal.style.display === "none" && !isCompleted);
 
-        if (results.poseLandmarks && startModal.style.display === "none" && !isCompleted) {
-            const lShoulder = results.poseLandmarks[11];
-            const lHip = results.poseLandmarks[23];
-            const lKnee = results.poseLandmarks[25];
-            const lAnkle = results.poseLandmarks[27];
-            const lToe = results.poseLandmarks[31];
+        if (isModalClosed) {
+            if (!results.poseLandmarks) {
+                if (isPreparing) {
+                    updatePosePreparation(false, false, false);
+                } else if (count < TARGET_COUNT) {
+                    setStatusMessage("👣 足先から肩まで全身がカメラに映る位置に下がってください", "#ffd54f");
+                }
+            } else {
+                const lShoulder = results.poseLandmarks[11];
+                const lHip = results.poseLandmarks[23];
+                const lKnee = results.poseLandmarks[25];
+                const lAnkle = results.poseLandmarks[27];
+                const lToe = results.poseLandmarks[31];
 
-            const rShoulder = results.poseLandmarks[12];
-            const rHip = results.poseLandmarks[24];
-            const rKnee = results.poseLandmarks[26];
-            const rAnkle = results.poseLandmarks[28];
-            const rToe = results.poseLandmarks[32];
+                const rShoulder = results.poseLandmarks[12];
+                const rHip = results.poseLandmarks[24];
+                const rKnee = results.poseLandmarks[26];
+                const rAnkle = results.poseLandmarks[28];
+                const rToe = results.poseLandmarks[32];
 
-            const lAngle = (lHip && lKnee && lAnkle) ? calculateAccurate2DAngle(lHip, lKnee, lAnkle, cWidth, cHeight) : 180;
-            const rAngle = (rHip && rKnee && rAnkle) ? calculateAccurate2DAngle(rHip, rKnee, rAnkle, cWidth, cHeight) : 180;
+                const lAngle = (lHip && lKnee && lAnkle) ? calculateAccurate2DAngle(lHip, lKnee, lAnkle, cWidth, cHeight) : 180;
+                const rAngle = (rHip && rKnee && rAnkle) ? calculateAccurate2DAngle(rHip, rKnee, rAnkle, cWidth, cHeight) : 180;
 
-            const leftScore = (lShoulder?.visibility || 0) + (lHip?.visibility || 0) + (lKnee?.visibility || 0) + (lAnkle?.visibility || 0);
-            const rightScore = (rShoulder?.visibility || 0) + (rHip?.visibility || 0) + (rKnee?.visibility || 0) + (rAnkle?.visibility || 0);
+                const leftScore = (lShoulder?.visibility || 0) + (lHip?.visibility || 0) + (lKnee?.visibility || 0) + (lAnkle?.visibility || 0);
+                const rightScore = (rShoulder?.visibility || 0) + (rHip?.visibility || 0) + (rKnee?.visibility || 0) + (rAnkle?.visibility || 0);
 
-            let mainShoulder = lShoulder, mainHip = lHip, mainKnee = lKnee, mainAnkle = lAnkle, mainToe = lToe;
-            let currentAngle = lAngle;
+                let mainShoulder = lShoulder, mainHip = lHip, mainKnee = lKnee, mainAnkle = lAnkle, mainToe = lToe;
+                let currentAngle = lAngle;
 
-            if (rightScore > leftScore) {
-                mainShoulder = rShoulder; mainHip = rHip; mainKnee = rKnee; mainAnkle = rAnkle; mainToe = rToe;
-                currentAngle = rAngle;
-            }
-
-            if (mainShoulder && mainHip && mainKnee && mainAnkle && mainToe) {
-                const sX = mainShoulder.x * cWidth, sY = mainShoulder.y * cHeight;
-                const hX = mainHip.x * cWidth, hY = mainHip.y * cHeight;
-                const kX = mainKnee.x * cWidth, kY = mainKnee.y * cHeight;
-                const aX = mainAnkle.x * cWidth, aY = mainAnkle.y * cHeight;
-                const tX = mainToe.x * cWidth, tY = mainToe.y * cHeight;
-
-                const parallelDiff = calculateParallelDiff(mainShoulder, mainHip, mainKnee, mainAnkle, cWidth, cHeight);
-                const isParallelOK = parallelDiff <= PARALLEL_MAX_DIFF;
-
-                const footDir = tX - aX;
-                let isKneePastToe = false;
-                
-                if (Math.abs(footDir) > cWidth * 0.01) {
-                    if (footDir > 0 && (kX - tX) > 0) isKneePastToe = true;
-                    if (footDir < 0 && (tX - kX) > 0) isKneePastToe = true;
-                } else {
-                    if (kX > tX || kX > aX + 20) isKneePastToe = true;
+                if (rightScore > leftScore) {
+                    mainShoulder = rShoulder; mainHip = rHip; mainKnee = rKnee; mainAnkle = rAnkle; mainToe = rToe;
+                    currentAngle = rAngle;
                 }
 
-                if (isKneePastToe && currentAngle < 155) {
-                    if (!hasFormViolation) {
-                        playBuzzerSound();
-                        errorCount++;
-                    }
-                    hasFormViolation = true;
-                    stage = "up";
-                    downConfirmationFrames = 0;
-                    wasGreatFormInCurrentRep = false;
-                    if (count < TARGET_COUNT) {
-                        statusElement.innerText = "⚠️ 膝がつま先より前に出ています！（ノーカウント）";
-                        statusElement.style.color = "#ff5252";
-                    }
-                }
+                const minVisibility = Math.min(
+                    mainShoulder?.visibility || 0,
+                    mainHip?.visibility || 0,
+                    mainKnee?.visibility || 0,
+                    mainAnkle?.visibility || 0,
+                    mainToe?.visibility || 0
+                );
 
-                if (currentAngle <= SQUAT_DOWN_THRESHOLD && !isKneePastToe && !hasFormViolation) {
-                    downConfirmationFrames++;
-                    if (downConfirmationFrames >= 2) {
-                        stage = "down";
+                // 画面の端で関節が見切れていないかもあわせて確認
+                const pts = [mainShoulder, mainHip, mainKnee, mainAnkle, mainToe];
+                const isInFrame = pts.every(pt => pt && pt.x >= 0.02 && pt.x <= 0.98 && pt.y >= 0.02 && pt.y <= 0.98);
+                const isBodyVisible = Boolean(mainShoulder && mainHip && mainKnee && mainAnkle && mainToe && minVisibility > 0.45 && isInFrame);
+
+                if (isBodyVisible) {
+                    const sX = mainShoulder.x * cWidth, sY = mainShoulder.y * cHeight;
+                    const hX = mainHip.x * cWidth, hY = mainHip.y * cHeight;
+                    const kX = mainKnee.x * cWidth, kY = mainKnee.y * cHeight;
+                    const aX = mainAnkle.x * cWidth, aY = mainAnkle.y * cHeight;
+                    const tX = mainToe.x * cWidth, tY = mainToe.y * cHeight;
+
+                    const footDir = tX - aX;
+                    const footHorizontalLen = Math.abs(footDir);
+
+                    // 横向き判定：足の横幅が一定以上あり、かつ左右の肩の横幅が広がりすぎていない（正面立ちでない）こと
+                    const shoulderSpanX = (lShoulder && rShoulder) ? Math.abs(lShoulder.x - rShoulder.x) : 0;
+                    const torsoHeight = Math.abs(mainHip.y - mainShoulder.y);
+                    const isNotFrontFacing = torsoHeight > 0 ? (shoulderSpanX < torsoHeight * 0.65) : true;
+                    const isSidewaysEnough = (footHorizontalLen > cWidth * 0.025) && isNotFrontFacing;
+
+                    if (isPreparing) {
+                        // 【準備モード中】スクワット判定は動かさず、骨格プレビュー表示と3秒キープ判定のみ行う
+                        const isStandingStraight = currentAngle >= 150;
+                        updatePosePreparation(true, isSidewaysEnough, isStandingStraight);
+
+                        const prepColor = (isSidewaysEnough && isStandingStraight) ? '#00E676' : '#40C4FF';
+                        canvasCtx.beginPath();
+                        canvasCtx.moveTo(sX, sY);
+                        canvasCtx.lineTo(hX, hY);
+                        canvasCtx.lineTo(kX, kY);
+                        canvasCtx.lineTo(aX, aY);
+                        canvasCtx.lineTo(tX, tY);
+                        canvasCtx.lineWidth = Math.max(4, cWidth / 90);
+                        canvasCtx.strokeStyle = prepColor;
+                        canvasCtx.stroke();
+
+                        [ {x: sX, y: sY}, {x: hX, y: hY}, {x: kX, y: kY}, {x: aX, y: aY}, {x: tX, y: tY} ].forEach(pt => {
+                            canvasCtx.beginPath();
+                            canvasCtx.arc(pt.x, pt.y, Math.max(6, cWidth / 80), 0, 2 * Math.PI);
+                            canvasCtx.fillStyle = '#FFFFFF';
+                            canvasCtx.fill();
+                            canvasCtx.lineWidth = 2;
+                            canvasCtx.strokeStyle = '#000000';
+                            canvasCtx.stroke();
+                        });
+
+                    } else {
+                        // 【本番セッション中】スクワットのカウント・フォーム採点を実行
                         if (count < TARGET_COUNT) {
-                            statusElement.innerText = "そのまま立ち上がりましょう！";
-                            statusElement.style.color = "#00ff00";
-                        }
-                    }
-                } else if (currentAngle > SQUAT_DOWN_THRESHOLD && currentAngle < SQUAT_UP_THRESHOLD) {
-                    downConfirmationFrames = 0;
-                    if (!hasFormViolation && count < TARGET_COUNT) {
-                        statusElement.style.color = "#eee";
-                    }
-                }
-
-                if (currentAngle <= SQUAT_DOWN_THRESHOLD && isParallelOK && !isKneePastToe && !hasFormViolation) {
-                    wasGreatFormInCurrentRep = true;
-                }
-
-                if (stage === "down" || currentAngle <= SQUAT_DOWN_THRESHOLD) {
-                    if (parallelDiff < currentRepMinDiff) currentRepMinDiff = parallelDiff;
-                    if (currentAngle < currentRepMinKneeAngle) currentRepMinKneeAngle = currentAngle;
-                }
-
-                if (currentAngle >= SQUAT_UP_THRESHOLD) {
-                    if (stage === "down" && !hasFormViolation && !isKneePastToe) {
-                        count++;
-                        countElement.innerText = count;
-
-                        let parallelScore = 50;
-                        if (currentRepMinDiff > 10) {
-                            parallelScore = Math.max(0, 50 - (currentRepMinDiff - 10) * 3.3);
+                            setStatusMessage(`${currentUserName}さん: 横向きで全身を映してスクワットしてください`, "#eee");
                         }
 
-                        let depthScore = 50;
-                        if (currentRepMinKneeAngle > 110) {
-                            depthScore = Math.max(0, 50 - (currentRepMinKneeAngle - 110) * 3.3);
+                        const parallelDiff = calculateParallelDiff(mainShoulder, mainHip, mainKnee, mainAnkle, cWidth, cHeight);
+                        const isParallelOK = parallelDiff <= PARALLEL_MAX_DIFF;
+
+                        let isKneePastToe = false;
+                        if (isSidewaysEnough) {
+                            const margin = footHorizontalLen * KNEE_TOE_MARGIN_RATIO;
+                            if (footDir > 0 && (kX - tX) > margin) isKneePastToe = true;
+                            if (footDir < 0 && (tX - kX) > margin) isKneePastToe = true;
+                        } else if (currentAngle < 155) {
+                            setStatusMessage("🔄 横向きになってスクワットしてください", "#ffd54f", 600);
                         }
 
-                        const repScore = Math.round(parallelScore + depthScore);
-                        repScores.push(repScore);
-
-                        const avgScore = Math.round(repScores.reduce((a, b) => a + b, 0) / repScores.length);
-                        scoreBadge.innerText = `⭐ 最新: ${repScore}点 / 平均: ${avgScore}点`;
-
-                        if (count < TARGET_COUNT) {
-                            if (wasGreatFormInCurrentRep) {
-                                playGreatVoice();
-                                statusElement.innerText = "✨ GREAT!! 完璧な姿勢でした！";
-                                statusElement.style.color = "#00ff00";
-                            } else {
-                                playSuccessSound();
-                                statusElement.innerText = "👍 GOOD! 次の回へいきましょう";
-                                statusElement.style.color = "#ff9800";
+                        if (isSidewaysEnough && isKneePastToe && currentAngle < 155) {
+                            if (!hasFormViolation) {
+                                playBuzzerSound();
+                                errorCount++;
                             }
-                        } else {
-                            handleAutoCompletion();
+                            hasFormViolation = true;
+                            stage = "up";
+                            downConfirmationFrames = 0;
+                            wasGreatFormInCurrentRep = false;
+                            if (count < TARGET_COUNT) {
+                                setStatusMessage("⚠️ 膝がつま先より前に出ています！（ノーカウント）", "#ff5252", 1200);
+                            }
                         }
+
+                        if (isSidewaysEnough && currentAngle <= SQUAT_DOWN_THRESHOLD && !isKneePastToe && !hasFormViolation) {
+                            downConfirmationFrames++;
+                            if (downConfirmationFrames >= 2) {
+                                stage = "down";
+                                if (count < TARGET_COUNT) {
+                                    if (currentAngle <= PERFECT_DEPTH_ANGLE) {
+                                        setStatusMessage("バッチリの深さです！立ち上がりましょう！", "#00ff00");
+                                    } else {
+                                        setStatusMessage("そのまま立ち上がりましょう！（もう少し深いと満点）", "#80ff80");
+                                    }
+                                }
+                            }
+                        } else if (currentAngle > SQUAT_DOWN_THRESHOLD && currentAngle < SQUAT_UP_THRESHOLD) {
+                            downConfirmationFrames = 0;
+                        }
+
+                        if (isSidewaysEnough && currentAngle <= PERFECT_DEPTH_ANGLE && isParallelOK && !isKneePastToe && !hasFormViolation) {
+                            wasGreatFormInCurrentRep = true;
+                        }
+
+                        if (stage === "down" || currentAngle <= SQUAT_DOWN_THRESHOLD) {
+                            if (parallelDiff < currentRepMinDiff) currentRepMinDiff = parallelDiff;
+                            if (currentAngle < currentRepMinKneeAngle) currentRepMinKneeAngle = currentAngle;
+                        }
+
+                        if (currentAngle >= SQUAT_UP_THRESHOLD) {
+                            if (stage === "down" && !hasFormViolation && !isKneePastToe) {
+                                count++;
+                                countElement.innerText = count;
+
+                                let parallelScore = 50;
+                                if (currentRepMinDiff > 10) {
+                                    parallelScore = Math.max(0, 50 - (currentRepMinDiff - 10) * 3.0);
+                                }
+
+                                let depthScore = 50;
+                                if (currentRepMinKneeAngle > PERFECT_DEPTH_ANGLE) {
+                                    depthScore = Math.max(0, 50 - (currentRepMinKneeAngle - PERFECT_DEPTH_ANGLE) * 4.0);
+                                }
+
+                                const repScore = Math.round(parallelScore + depthScore);
+                                repScores.push(repScore);
+
+                                const avgScore = Math.round(repScores.reduce((a, b) => a + b, 0) / repScores.length);
+                                scoreBadge.innerText = `⭐ 最新: ${repScore}点 / 平均: ${avgScore}点`;
+
+                                if (count < TARGET_COUNT) {
+                                    if (wasGreatFormInCurrentRep) {
+                                        playGreatVoice();
+                                        setStatusMessage(`✨ GREAT!! (${repScore}点) 完璧な姿勢でした！`, "#00ff00", 1600);
+                                    } else {
+                                        playSuccessSound();
+                                        setStatusMessage(`👍 GOOD! (${repScore}点) 次の回へいきましょう`, "#ff9800", 1500);
+                                    }
+                                } else {
+                                    handleAutoCompletion();
+                                }
+                            }
+
+                            stage = "up";
+                            hasFormViolation = false;
+                            downConfirmationFrames = 0;
+                            wasGreatFormInCurrentRep = false;
+                            currentRepMinDiff = 999;
+                            currentRepMinKneeAngle = 180;
+                        }
+
+                        let lineColor = '#FFFF00'; 
+                        if (isKneePastToe || hasFormViolation) {
+                            lineColor = '#FF0000';
+                        } else if (currentAngle <= PERFECT_DEPTH_ANGLE) {
+                            lineColor = '#00FF00';
+                        } else if (currentAngle <= SQUAT_DOWN_THRESHOLD) {
+                            lineColor = '#80FF80';
+                        }
+
+                        if (isSidewaysEnough) {
+                            const guideX = footDir > 0
+                                ? tX + footHorizontalLen * KNEE_TOE_MARGIN_RATIO
+                                : tX - footHorizontalLen * KNEE_TOE_MARGIN_RATIO;
+
+                            canvasCtx.beginPath();
+                            canvasCtx.setLineDash([8, 8]);
+                            canvasCtx.moveTo(guideX, 0);
+                            canvasCtx.lineTo(guideX, cHeight);
+                            canvasCtx.lineWidth = 3;
+                            canvasCtx.strokeStyle = (isKneePastToe || hasFormViolation) ? '#FF0000' : 'rgba(255, 255, 255, 0.7)';
+                            canvasCtx.stroke();
+                            canvasCtx.setLineDash([]);
+                        }
+
+                        canvasCtx.beginPath();
+                        canvasCtx.moveTo(sX, sY);
+                        canvasCtx.lineTo(hX, hY);
+                        canvasCtx.lineTo(kX, kY);
+                        canvasCtx.lineTo(aX, aY);
+                        canvasCtx.lineTo(tX, tY);
+                        canvasCtx.lineWidth = Math.max(4, cWidth / 90);
+                        canvasCtx.strokeStyle = lineColor;
+                        canvasCtx.stroke();
+
+                        [ {x: sX, y: sY}, {x: hX, y: hY}, {x: kX, y: kY}, {x: aX, y: aY}, {x: tX, y: tY} ].forEach(pt => {
+                            canvasCtx.beginPath();
+                            canvasCtx.arc(pt.x, pt.y, Math.max(6, cWidth / 80), 0, 2 * Math.PI);
+                            canvasCtx.fillStyle = '#FFFFFF';
+                            canvasCtx.fill();
+                            canvasCtx.lineWidth = 2;
+                            canvasCtx.strokeStyle = '#000000';
+                            canvasCtx.stroke();
+                        });
+
+                        canvasCtx.save();
+                        const fontSize = Math.max(16, Math.round(Math.min(cWidth, cHeight) / 26));
+                        canvasCtx.font = `bold ${fontSize}px sans-serif`;
+                        const displayText = `膝:${Math.round(currentAngle)}° / 平行差:${Math.round(parallelDiff)}°`;
+                        const textWidth = canvasCtx.measureText(displayText).width;
+
+                        const clampedKX = Math.max(textWidth / 2 + 12, Math.min(cWidth - textWidth / 2 - 12, kX));
+                        const clampedKY = Math.max(fontSize + 20, kY);
+
+                        canvasCtx.translate(clampedKX, clampedKY);
+                        if (isUserMode) {
+                            canvasCtx.scale(-1, 1);
+                        }
+
+                        canvasCtx.textAlign = "center";
+                        canvasCtx.fillStyle = lineColor;
+                        canvasCtx.strokeStyle = "#000000";
+                        canvasCtx.lineWidth = 4;
+                        canvasCtx.strokeText(displayText, 0, -15);
+                        canvasCtx.fillText(displayText, 0, -15);
+                        canvasCtx.restore();
                     }
-
-                    stage = "up";
-                    hasFormViolation = false;
-                    downConfirmationFrames = 0;
-                    wasGreatFormInCurrentRep = false;
-                    currentRepMinDiff = 999;
-                    currentRepMinKneeAngle = 180;
+                } else {
+                    if (isPreparing) {
+                        updatePosePreparation(false, false, false);
+                    } else if (count < TARGET_COUNT) {
+                        setStatusMessage("👣 足先から肩まで全身がカメラに映る位置に下がってください", "#ffd54f");
+                    }
                 }
-
-                let lineColor = '#FFFF00'; 
-                if (isKneePastToe || hasFormViolation) {
-                    lineColor = '#FF0000';
-                } else if (currentAngle <= SQUAT_DOWN_THRESHOLD) {
-                    lineColor = '#00FF00';
-                }
-
-                canvasCtx.beginPath();
-                canvasCtx.setLineDash([8, 8]);
-                canvasCtx.moveTo(tX, 0);
-                canvasCtx.lineTo(tX, cHeight);
-                canvasCtx.lineWidth = 3;
-                canvasCtx.strokeStyle = (isKneePastToe || hasFormViolation) ? '#FF0000' : 'rgba(255, 255, 255, 0.7)';
-                canvasCtx.stroke();
-                canvasCtx.setLineDash([]);
-
-                canvasCtx.beginPath();
-                canvasCtx.moveTo(sX, sY);
-                canvasCtx.lineTo(hX, hY);
-                canvasCtx.lineTo(kX, kY);
-                canvasCtx.lineTo(aX, aY);
-                canvasCtx.lineTo(tX, tY);
-                canvasCtx.lineWidth = Math.max(4, cWidth / 90);
-                canvasCtx.strokeStyle = lineColor;
-                canvasCtx.stroke();
-
-                [ {x: sX, y: sY}, {x: hX, y: hY}, {x: kX, y: kY}, {x: aX, y: aY}, {x: tX, y: tY} ].forEach(pt => {
-                    canvasCtx.beginPath();
-                    canvasCtx.arc(pt.x, pt.y, Math.max(6, cWidth / 80), 0, 2 * Math.PI);
-                    canvasCtx.fillStyle = '#FFFFFF';
-                    canvasCtx.fill();
-                    canvasCtx.lineWidth = 2;
-                    canvasCtx.strokeStyle = '#000000';
-                    canvasCtx.stroke();
-                });
-
-                canvasCtx.save();
-                canvasCtx.translate(kX, kY);
-                if (isUserMode) {
-                    canvasCtx.scale(-1, 1);
-                }
-
-                canvasCtx.font = "bold " + Math.max(18, Math.round(cWidth / 28)) + "px sans-serif";
-                canvasCtx.fillStyle = lineColor;
-                canvasCtx.strokeStyle = "#000000";
-                canvasCtx.lineWidth = 4;
-                
-                const displayText = `膝:${Math.round(currentAngle)}° / 平行差:${Math.round(parallelDiff)}°`;
-                canvasCtx.strokeText(displayText, -50, -15);
-                canvasCtx.fillText(displayText, -50, -15);
-                canvasCtx.restore();
             }
         }
         canvasCtx.restore();
@@ -1079,27 +1505,24 @@
                 isProcessing = false;
             }
         }
-        animFrameId = requestAnimationFrame(processFrame);
+        if (cameraRunning) {
+            animFrameId = requestAnimationFrame(processFrame);
+        }
     }
 
     async function startCamera() {
         statusElement.innerText = "カメラを起動中...";
+        statusElement.style.color = "#eee";
         switchBtn.disabled = true;
 
-        if (animFrameId) {
-            cancelAnimationFrame(animFrameId);
-            animFrameId = null;
-        }
-
-        cameraRunning = false;
-        if (currentStream) {
-            currentStream.getTracks().forEach(track => track.stop());
-            currentStream = null;
-        }
-        videoElement.srcObject = null;
+        stopCameraStream();
 
         videoElement.setAttribute('playsinline', 'true');
         videoElement.muted = true;
+
+        const isPortrait = window.innerHeight > window.innerWidth;
+        const idealWidth = isPortrait ? 720 : 1280;
+        const idealHeight = isPortrait ? 1280 : 720;
 
         try {
             let stream = null;
@@ -1108,8 +1531,8 @@
                     audio: false,
                     video: {
                         facingMode: facingMode,
-                        width: { ideal: 1280 },
-                        height: { ideal: 720 }
+                        width: { ideal: idealWidth },
+                        height: { ideal: idealHeight }
                     }
                 });
             } catch (e) {
@@ -1127,7 +1550,6 @@
 
             cameraRunning = true;
             animFrameId = requestAnimationFrame(processFrame);
-            statusElement.innerText = `${currentUserName}さん: 全身を映してスクワットしてください`;
 
         } catch (err) {
             console.error("カメラエラー詳細:", err);
@@ -1141,6 +1563,9 @@
     async function toggleCamera() {
         facingMode = (facingMode === 'user') ? 'environment' : 'user';
         await startCamera();
+        if (cameraRunning) {
+            enterPoseStandbyMode();
+        }
     }
 </script>
 
