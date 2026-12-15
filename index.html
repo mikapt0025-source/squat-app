@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>クォータースクワット達成アプリ（推奨バランス版）</title>
+    <title>クォータースクワット達成アプリ</title>
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
     <style>
         * { box-sizing: border-box; }
@@ -468,7 +468,6 @@
             text-align: right;
         }
 
-        /* ランキングタブ切替 */
         .ranking-tabs {
             display: flex;
             gap: 6px;
@@ -624,7 +623,7 @@
                     <div class="guide-step-title">3. ゆっくりお尻を引いて「1秒静止」× 5回</div>
                     <div class="guide-step-desc">
                         ・<span class="guide-highlight">約1秒かけてゆっくり</span>お尻を後ろへ引き、膝135°以下で<span class="guide-highlight">ブレずに1秒キープ</span>！<br>
-                        ・<span class="guide-highlight">かかと浮き・上体の倒しすぎ（45°超）</span>は減点になります。
+                        ・お尻が引けていない動きや<span class="guide-highlight">上体の倒しすぎ（45°超）</span>は減点になります（回数はそのままカウントされます）。
                     </div>
                 </div>
             </div>
@@ -679,12 +678,12 @@
 <script>
     const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycby3ibPmWdIwSHk9WIJkbxKh7YLyeXtcnOZ1SjiBKRNgct8y4SeIwdnNniI1K01m8FfL5A/exec";
 
-    // === 専門的推奨値（現実的＆科学的バランス） ===
+    // === 判定パラメータ ===
     const TARGET_COUNT = 5;
     const AUTO_START_HOLD_MS = 3000;       // 自動スタート待機時間（3秒）
     const BOTTOM_HOLD_MS = 1000;           // ボトムキープ必要時間（1秒）
     const DESCENT_START_ANGLE = 155;       // 下降テンポ計測開始の膝角度
-    const QUARTER_TARGET_ANGLE = 135;      // カウント条件となるしゃがみ深さ（135°以下でOK、深すぎ減点なし）
+    const QUARTER_TARGET_ANGLE = 135;      // カウント条件となるしゃがみ深さ（135°以下でOK）
     const SQUAT_UP_THRESHOLD = 160;        // 立ち上がり完了の閾値
 
     // 4項目（100点満点）の満点基準
@@ -694,7 +693,7 @@
     const IDEAL_HOLD_SWAY_DEG = 9.0;       // ③キープ安定性(20点)：1秒間の膝角度ブレ幅 9°以内
     const IDEAL_DESCENT_MS = 900;          // ④動作の丁寧さ(15点)：下降時間 0.9秒以上
 
-    // エラー基準
+    // エラー基準（ブザー＆減点のみ。回数はそのままカウント）
     const MAX_TORSO_LEAN_ANGLE = 45;       // 腰部負担エラー基準：上体前傾45°超
     const ERROR_PENALTY_PTS = 5;           // フォームエラー1回あたりの減点
     const GREAT_SCORE_THRESHOLD = 85;      // 「Great!」を再生するスコア基準
@@ -722,7 +721,7 @@
 
     let count = 0;
     let errorCount = 0;
-    let errorBreakdown = { heel: 0, lean: 0, knee: 0 };
+    let errorBreakdown = { lean: 0, knee: 0 };
     let stage = "up";
     let descentStartTime = null;
     let currentRepDescentMs = 0;
@@ -741,7 +740,6 @@
 
     let baseHipX = null;
     let baseKneeX = null;
-    let baseHeelY = null;
     let baseTorsoHeight = null;
 
     let isCompleted = false;
@@ -751,7 +749,6 @@
     let animFrameId = null;
     let statusLockUntil = 0;
 
-    // ランキングタブ切替用の保持データ
     let cachedTop5 = [];
     let cachedAroundMe = [];
     let cachedCurrentName = "";
@@ -759,14 +756,12 @@
     let cachedMyRank = -1;
     let activeRankingTab = 'top5';
 
-    // 1レップごとの4項目スコア配列
     let repScores = [];
     let repHipScores = [];
     let repParallelScores = [];
     let repStabilityScores = [];
     let repTempoScores = [];
 
-    // 1レップ中の計測用変数
     let currentRepMinDiff = 999;
     let currentRepHoldAngles = [];
     let currentRepHipDomSum = 0;
@@ -1093,7 +1088,6 @@
             if (calibData) {
                 baseHipX = calibData.hX;
                 baseKneeX = calibData.kX;
-                baseHeelY = calibData.heelY;
                 baseTorsoHeight = Math.max(40, Math.abs(calibData.hY - calibData.sY));
             }
 
@@ -1139,12 +1133,11 @@
 
         baseHipX = null;
         baseKneeX = null;
-        baseHeelY = null;
         baseTorsoHeight = null;
 
         count = 0;
         errorCount = 0;
-        errorBreakdown = { heel: 0, lean: 0, knee: 0 };
+        errorBreakdown = { lean: 0, knee: 0 };
         resetRepMetrics();
 
         repScores = [];
@@ -1186,7 +1179,6 @@
         return arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
     }
 
-    // 得点率から5段階の星マークHTMLを生成
     function renderStarsHTML(score, maxScore) {
         const ratio = maxScore > 0 ? (score / maxScore) : 0;
         let starCount = 1;
@@ -1204,9 +1196,6 @@
     function generatePersonalizedAdvice(avgHip, avgParallel, avgStability, avgTempo) {
         const tips = [];
 
-        if (errorBreakdown.heel > 0) {
-            tips.push("<strong>かかと重心キープ：</strong>かかとが浮く場面がありました。足指を軽く浮かせる意識で、かかと〜土踏まずで床を押すと安定します。");
-        }
         if (errorBreakdown.lean > 0) {
             tips.push("<strong>上体を起こして腰を守る：</strong>前傾が深くなる場面がありました。お腹に軽く力を入れ、胸を正面に見せる意識でしゃがみましょう。");
         }
@@ -1271,7 +1260,6 @@
         autoStatusPill.style.background = "#fff3e0";
         autoStatusPill.style.color = "#e65100";
 
-        // ランキングタブを初期状態（TOP 5）に戻す
         activeRankingTab = 'top5';
         document.getElementById('tab-top5').classList.add('active');
         document.getElementById('tab-around').classList.remove('active');
@@ -1358,7 +1346,6 @@
         let totalCount = 0;
 
         if (Array.isArray(data)) {
-            // 全件配列が返ってきた場合
             totalCount = data.length;
             const indexed = data.map((item, idx) => ({ ...item, rank: item.rank || (idx + 1) }));
             top5 = indexed.slice(0, 5);
@@ -1543,14 +1530,12 @@
                 const lHip = results.poseLandmarks[23];
                 const lKnee = results.poseLandmarks[25];
                 const lAnkle = results.poseLandmarks[27];
-                const lHeel = results.poseLandmarks[29];
                 const lToe = results.poseLandmarks[31];
 
                 const rShoulder = results.poseLandmarks[12];
                 const rHip = results.poseLandmarks[24];
                 const rKnee = results.poseLandmarks[26];
                 const rAnkle = results.poseLandmarks[28];
-                const rHeel = results.poseLandmarks[30];
                 const rToe = results.poseLandmarks[32];
 
                 const lAngle = (lHip && lKnee && lAnkle) ? calculateAccurate2DAngle(lHip, lKnee, lAnkle, cWidth, cHeight) : 180;
@@ -1559,11 +1544,11 @@
                 const leftScore = (lShoulder?.visibility || 0) + (lHip?.visibility || 0) + (lKnee?.visibility || 0) + (lAnkle?.visibility || 0);
                 const rightScore = (rShoulder?.visibility || 0) + (rHip?.visibility || 0) + (rKnee?.visibility || 0) + (rAnkle?.visibility || 0);
 
-                let mainShoulder = lShoulder, mainHip = lHip, mainKnee = lKnee, mainAnkle = lAnkle, mainHeel = lHeel, mainToe = lToe;
+                let mainShoulder = lShoulder, mainHip = lHip, mainKnee = lKnee, mainAnkle = lAnkle, mainToe = lToe;
                 let currentAngle = lAngle;
 
                 if (rightScore > leftScore) {
-                    mainShoulder = rShoulder; mainHip = rHip; mainKnee = rKnee; mainAnkle = rAnkle; mainHeel = rHeel; mainToe = rToe;
+                    mainShoulder = rShoulder; mainHip = rHip; mainKnee = rKnee; mainAnkle = rAnkle; mainToe = rToe;
                     currentAngle = rAngle;
                 }
 
@@ -1572,20 +1557,18 @@
                     mainHip?.visibility || 0,
                     mainKnee?.visibility || 0,
                     mainAnkle?.visibility || 0,
-                    mainHeel?.visibility || 0,
                     mainToe?.visibility || 0
                 );
 
-                const pts = [mainShoulder, mainHip, mainKnee, mainAnkle, mainHeel, mainToe];
+                const pts = [mainShoulder, mainHip, mainKnee, mainAnkle, mainToe];
                 const isInFrame = pts.every(pt => pt && pt.x >= 0.02 && pt.x <= 0.98 && pt.y >= 0.02 && pt.y <= 0.98);
-                const isBodyVisible = Boolean(mainShoulder && mainHip && mainKnee && mainAnkle && mainHeel && mainToe && minVisibility > 0.45 && isInFrame);
+                const isBodyVisible = Boolean(mainShoulder && mainHip && mainKnee && mainAnkle && mainToe && minVisibility > 0.45 && isInFrame);
 
                 if (isBodyVisible) {
                     const sX = mainShoulder.x * cWidth, sY = mainShoulder.y * cHeight;
                     const hX = mainHip.x * cWidth, hY = mainHip.y * cHeight;
                     const kX = mainKnee.x * cWidth, kY = mainKnee.y * cHeight;
                     const aX = mainAnkle.x * cWidth, aY = mainAnkle.y * cHeight;
-                    const heelX = mainHeel.x * cWidth, heelY = mainHeel.y * cHeight;
                     const tX = mainToe.x * cWidth, tY = mainToe.y * cHeight;
 
                     const footDir = tX - aX;
@@ -1598,16 +1581,15 @@
 
                     if (isPreparing) {
                         const isStandingStraight = currentAngle >= 155;
-                        updatePosePreparation(true, isSidewaysEnough, isStandingStraight, { sY, hX, hY, kX, heelY });
+                        updatePosePreparation(true, isSidewaysEnough, isStandingStraight, { sY, hX, hY, kX });
 
                         const prepColor = (isSidewaysEnough && isStandingStraight) ? '#00E676' : '#40C4FF';
-                        drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, heelX, heelY, tX, tY, prepColor, cWidth);
+                        drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, tX, tY, prepColor, cWidth);
 
                     } else {
                         if (baseHipX === null) {
                             baseHipX = hX;
                             baseKneeX = kX;
-                            baseHeelY = heelY;
                             baseTorsoHeight = Math.max(40, Math.abs(hY - sY));
                         }
 
@@ -1625,53 +1607,45 @@
                         const totalMove = hipBackDist + kneeFwdDist;
                         const hipDominance = totalMove > 1 ? (hipBackDist / totalMove) : 0;
 
-                        if (isSidewaysEnough && !hasFormViolation && currentAngle < DESCENT_START_ANGLE && descentStartTime === null && !holdCompleted) {
+                        if (isSidewaysEnough && currentAngle < DESCENT_START_ANGLE && descentStartTime === null && !holdCompleted) {
                             descentStartTime = now;
                         }
 
-                        // エラー判定
-                        const isKneeDominant = isSidewaysEnough && (currentAngle < 150) && (hipBackRatio < 0.08) && (kneeFwdDist > hipBackDist * 1.4);
-                        const heelLift = baseHeelY - heelY;
-                        const isHeelLifted = isSidewaysEnough && (currentAngle < 155) && (heelLift > baseTorsoHeight * 0.04);
+                        // エラー判定（かかと浮きは削除。膝主導は140°未満から監視）
+                        const isKneeDominant = isSidewaysEnough && (currentAngle < 140) && (hipBackRatio < 0.08) && (kneeFwdDist > hipBackDist * 1.4);
                         const torsoVecAngle = calculateVectorAngle(mainHip, mainShoulder, cWidth, cHeight);
                         const torsoLeanFromVertical = Math.abs(Math.abs(torsoVecAngle) - 90);
                         const isOverLeaning = isSidewaysEnough && (currentAngle < 155) && (torsoLeanFromVertical > MAX_TORSO_LEAN_ANGLE);
 
-                        const hasAnyErrorNow = isKneeDominant || isHeelLifted || isOverLeaning;
+                        const hasAnyErrorNow = isKneeDominant || isOverLeaning;
 
                         if (!isSidewaysEnough && currentAngle < 155) {
                             setStatusMessage("🔄 横向きになってスクワットしてください", "#ffd54f", 600);
                         }
 
+                        // エラー発生時：ブザー＆減点記録のみ（カウントやキープはキャンセルしない）
                         if (hasAnyErrorNow) {
                             if (!hasFormViolation) {
                                 playBuzzerSound();
                                 errorCount++;
-                                if (isHeelLifted) errorBreakdown.heel++;
-                                else if (isOverLeaning) errorBreakdown.lean++;
+                                if (isOverLeaning) errorBreakdown.lean++;
                                 else if (isKneeDominant) errorBreakdown.knee++;
                             }
                             hasFormViolation = true;
-                            stage = "up";
-                            holdStartTime = null;
-                            holdCompleted = false;
-                            descentStartTime = null;
 
                             if (count < TARGET_COUNT) {
-                                if (isHeelLifted) {
-                                    setStatusMessage("⚠️ かかとが浮いています！（ノーカウント＆減点）", "#ff5252", 1400);
-                                } else if (isOverLeaning) {
-                                    setStatusMessage("⚠️ 上体が倒れすぎです！（ノーカウント＆減点）", "#ff5252", 1400);
+                                if (isOverLeaning) {
+                                    setStatusMessage("⚠️ 上体が倒れすぎです！（減点 -5点）", "#ff5252", 1200);
                                 } else {
-                                    setStatusMessage("⚠️ お尻が引けていません！（ノーカウント＆減点）", "#ff5252", 1400);
+                                    setStatusMessage("⚠️ お尻が引けていません！（減点 -5点）", "#ff5252", 1200);
                                 }
                             }
                         }
 
-                        // ボトム1秒キープ判定
+                        // ボトム1秒キープ判定（エラーが出ていても膝が曲がっていれば継続）
                         let holdProgress = 0;
 
-                        if (isSidewaysEnough && currentAngle <= QUARTER_TARGET_ANGLE && !hasAnyErrorNow && !hasFormViolation) {
+                        if (isSidewaysEnough && currentAngle <= QUARTER_TARGET_ANGLE) {
                             if (!holdCompleted) {
                                 if (holdStartTime === null) {
                                     holdStartTime = now;
@@ -1715,9 +1689,9 @@
                             }
                         }
 
-                        // 立ち上がり完了＆採点
+                        // 立ち上がり完了＆採点（エラーがあった回もそのままカウント＆採点）
                         if (currentAngle >= SQUAT_UP_THRESHOLD) {
-                            if (stage === "down" && holdCompleted && !hasFormViolation && !hasAnyErrorNow) {
+                            if (stage === "down" && holdCompleted) {
                                 count++;
                                 countElement.innerText = count;
 
@@ -1758,12 +1732,12 @@
                                 scoreBadge.innerText = `⭐ 最新: ${repScore}点 / 平均: ${avgScore}点`;
 
                                 if (count < TARGET_COUNT) {
-                                    if (repScore >= GREAT_SCORE_THRESHOLD) {
+                                    if (repScore >= GREAT_SCORE_THRESHOLD && !hasFormViolation) {
                                         playGreatVoice();
                                         setStatusMessage(`✨ GREAT!! (${repScore}点) 完璧なコントロールです！`, "#00ff00", 1600);
                                     } else {
                                         playSuccessSound();
-                                        setStatusMessage(`👍 GOOD! (${repScore}点) 次の回へいきましょう`, "#ff9800", 1500);
+                                        setStatusMessage(`👍 ${count}回目完了 (${repScore}点) 次の回へいきましょう`, "#ff9800", 1500);
                                     }
                                 } else {
                                     handleAutoCompletion();
@@ -1774,7 +1748,7 @@
                         }
 
                         let lineColor = '#FFFF00';
-                        if (hasAnyErrorNow || hasFormViolation) {
+                        if (hasAnyErrorNow) {
                             lineColor = '#FF0000';
                         } else if (holdCompleted) {
                             lineColor = '#00FF00';
@@ -1793,13 +1767,13 @@
                             canvasCtx.setLineDash([]);
                         }
 
-                        drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, heelX, heelY, tX, tY, lineColor, cWidth);
+                        drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, tX, tY, lineColor, cWidth);
 
-                        if (holdProgress > 0 && !hasAnyErrorNow && !hasFormViolation) {
+                        if (holdProgress > 0) {
                             canvasCtx.beginPath();
                             canvasCtx.arc(kX, kY, Math.max(24, cWidth / 22), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * holdProgress);
                             canvasCtx.lineWidth = 6;
-                            canvasCtx.strokeStyle = holdCompleted ? '#00FF00' : '#40C4FF';
+                            canvasCtx.strokeStyle = hasAnyErrorNow ? '#FF5252' : (holdCompleted ? '#00FF00' : '#40C4FF');
                             canvasCtx.stroke();
                         }
 
@@ -1837,19 +1811,18 @@
         canvasCtx.restore();
     });
 
-    function drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, heelX, heelY, tX, tY, color, cWidth) {
+    function drawSkeleton(sX, sY, hX, hY, kX, kY, aX, aY, tX, tY, color, cWidth) {
         canvasCtx.beginPath();
         canvasCtx.moveTo(sX, sY);
         canvasCtx.lineTo(hX, hY);
         canvasCtx.lineTo(kX, kY);
         canvasCtx.lineTo(aX, aY);
-        canvasCtx.lineTo(heelX, heelY);
         canvasCtx.lineTo(tX, tY);
         canvasCtx.lineWidth = Math.max(4, cWidth / 90);
         canvasCtx.strokeStyle = color;
         canvasCtx.stroke();
 
-        [ {x: sX, y: sY}, {x: hX, y: hY}, {x: kX, y: kY}, {x: aX, y: aY}, {x: heelX, y: heelY}, {x: tX, y: tY} ].forEach(pt => {
+        [ {x: sX, y: sY}, {x: hX, y: hY}, {x: kX, y: kY}, {x: aX, y: aY}, {x: tX, y: tY} ].forEach(pt => {
             canvasCtx.beginPath();
             canvasCtx.arc(pt.x, pt.y, Math.max(6, cWidth / 80), 0, 2 * Math.PI);
             canvasCtx.fillStyle = '#FFFFFF';
